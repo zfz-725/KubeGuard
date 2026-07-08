@@ -1,0 +1,86 @@
+# KubeGuard Example Policies (CRD format)
+# Apply CRDs first: kubectl apply -f deploy/crd/
+# Then apply policies: kubectl apply -f deploy/example-policy.yaml
+
+---
+# Block shells in production namespace
+apiVersion: security.kubeguard.io/v1alpha1
+kind: KubeGuardPolicy
+metadata:
+  name: block-shells
+  namespace: production
+spec:
+  selector:
+    matchLabels: {}
+  process:
+    matchPaths:
+      - path: /bin/bash
+        action: Block
+      - path: /bin/sh
+        action: Block
+      - path: /usr/bin/curl
+        action: Block
+      - path: /usr/bin/wget
+        action: Block
+
+---
+# Protect sensitive files
+apiVersion: security.kubeguard.io/v1alpha1
+kind: KubeGuardPolicy
+metadata:
+  name: protect-sensitive-files
+  namespace: production
+spec:
+  selector:
+    matchLabels: {}
+  file:
+    matchPaths:
+      - path: /etc/passwd
+        action: Audit
+      - path: /etc/shadow
+        action: Block
+    matchDirectories:
+      - dir: /etc/
+        recursive: true
+        action: Audit
+
+---
+# Restrict network egress
+apiVersion: security.kubeguard.io/v1alpha1
+kind: KubeGuardPolicy
+metadata:
+  name: restrict-egress
+  namespace: production
+spec:
+  selector:
+    matchLabels: {}
+  network:
+    matchProtocols:
+      - protocol: TCP
+        port: 443
+        action: Allow
+      - protocol: TCP
+        port: 80
+        action: Audit
+      - protocol: TCP
+        port: 22
+        action: Block
+
+---
+# Cluster-wide baseline (all namespaces)
+apiVersion: security.kubeguard.io/v1alpha1
+kind: KubeGuardClusterPolicy
+metadata:
+  name: baseline-block-shells
+spec:
+  selector:
+    matchLabels: {}
+  process:
+    matchPaths:
+      - path: /bin/bash
+        action: Block
+      - path: /bin/sh
+        action: Block
+  severity: 8
+  tags: [baseline]
+  message: "Shell execution blocked by cluster baseline"

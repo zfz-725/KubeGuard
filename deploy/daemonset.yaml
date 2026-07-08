@@ -1,0 +1,61 @@
+# KubeGuard DaemonSet
+# Deploys KubeGuard on every node in the cluster.
+apiVersion: apps/v1
+kind: DaemonSet
+metadata:
+  name: kubeguard
+  namespace: kube-system
+  labels:
+    app: kubeguard
+spec:
+  selector:
+    matchLabels:
+      app: kubeguard
+  template:
+    metadata:
+      labels:
+        app: kubeguard
+    spec:
+      hostPID: true
+      hostNetwork: true
+      serviceAccountName: kubeguard
+      tolerations:
+        - operator: Exists
+      containers:
+        - name: kubeguard
+          image: kubeguard:latest
+          imagePullPolicy: IfNotPresent
+          args:
+            - "--debug"
+          securityContext:
+            privileged: true
+          env:
+            - name: NODE_NAME
+              valueFrom:
+                fieldRef:
+                  fieldPath: spec.nodeName
+          resources:
+            requests:
+              memory: "64Mi"
+              cpu: "100m"
+            limits:
+              memory: "256Mi"
+              cpu: "500m"
+          volumeMounts:
+            - name: bpffs
+              mountPath: /sys/fs/bpf
+            - name: proc
+              mountPath: /host-proc
+              readOnly: true
+            - name: sys-kernel-debug
+              mountPath: /sys/kernel/debug
+      volumes:
+        - name: bpffs
+          hostPath:
+            path: /sys/fs/bpf
+        - name: proc
+          hostPath:
+            path: /proc
+        - name: sys-kernel-debug
+          hostPath:
+            path: /sys/kernel/debug
