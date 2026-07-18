@@ -98,10 +98,11 @@ func Component(name string) *ComponentLogger {
 	return &ComponentLogger{name: name, logger: defaultLogger}
 }
 
-// ComponentLogger is a logger for a specific component.
+// ComponentLogger prefixes each log line with a component name
+// (e.g. "enforcer", "monitor", "policy") for source attribution.
 type ComponentLogger struct {
-	name   string
-	logger *Logger
+	name   string  // component label in JSON "component" field
+	logger *Logger // underlying logger (shared, defaultLogger)
 }
 
 // Debug logs a debug message from a component.

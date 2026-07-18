@@ -168,8 +168,7 @@ func (m *SystemMonitor) readPerfEvents() {
 //	char comm[16]  (16)  → offset 44
 //	char path[128] (128) → offset 60
 //	char container_id[32] (32) → offset 188
-//	u8 audit (1)           → offset 220
-//	total: 221 bytes
+//	total: 220 bytes
 type rawSyscallEvent struct {
 	Timestamp   uint64
 	PID         uint32
@@ -183,7 +182,6 @@ type rawSyscallEvent struct {
 	Comm        [taskCommLen]byte
 	Path        [maxPathLen]byte
 	ContainerID [containerIDLen]byte
-	Audit       uint8
 }
 
 func (m *SystemMonitor) parseEvent(data []byte) *types.SyscallEvent {
@@ -210,7 +208,6 @@ func (m *SystemMonitor) parseEvent(data []byte) *types.SyscallEvent {
 		Comm:        cstr(raw.Comm[:]),
 		Path:        cstr(raw.Path[:]),
 		ContainerID: cstr(raw.ContainerID[:]),
-		Audit:       raw.Audit,
 	}
 
 	m.mu.RLock()

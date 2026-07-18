@@ -3,14 +3,19 @@
 package k8s
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
 	"time"
+
+	containerd "github.com/containerd/containerd/v2/client"
+	"github.com/containerd/containerd/v2/pkg/namespaces"
 
 	"github.com/kubeguard/kubeguard/pkg/log"
 
@@ -56,6 +61,9 @@ type Client struct {
 	config        *rest.Config
 	procRoot      string
 	nodeName      string // only process pods on this node
+
+	// containerd client for namespace extraction (replaces /proc scanning)
+	containerdClient *containerd.Client
 }
 
 func NewClient(kubeconfig string) *Client {
@@ -94,8 +102,23 @@ func (c *Client) Init() error {
 	}
 	c.dynamicClient = dynClient
 
+	// Initialize containerd client for namespace extraction
+	c.initContainerd()
+
 	c.log.Info("K8s client connected to %s", config.Host)
 	return nil
+}
+
+// initContainerd initializes the containerd client.
+// Non-fatal — falls back to /proc scanning if unavailable.
+func (c *Client) initContainerd() {
+	ctrdClient, err := containerd.New("/run/containerd/containerd.sock")
+	if err != nil {
+		c.log.Warn("Containerd not available (%v), falling back to /proc scanning", err)
+		return
+	}
+	c.containerdClient = ctrdClient
+	c.log.Debug("Containerd client connected")
 }
 
 // ============================================================
@@ -230,7 +253,53 @@ func (c *Client) handleCRD(eventType string, obj interface{}, handler func(strin
 // Namespace Extraction
 // ============================================================
 
+// GetContainerNamespace returns the pidns and mntns inodes for a container.
+// Tries containerd API first; falls back to /proc scanning if unavailable.
 func (c *Client) GetContainerNamespace(containerID string) (pidns, mntns uint32, err error) {
+	// 1. Try containerd API (fast path — direct container PID lookup)
+	if c.containerdClient != nil {
+		pidns, mntns, err = c.getNsViaContainerd(containerID)
+		if err == nil {
+			return pidns, mntns, nil
+		}
+		c.log.Debug("Containerd lookup failed for %s (%v), falling back to /proc", containerID, err)
+	}
+
+	// 2. Fallback: scan /proc (works with any container runtime)
+	return c.getNsViaProc(containerID)
+}
+
+// getNsViaContainerd resolves namespace inodes via the containerd API.
+func (c *Client) getNsViaContainerd(containerID string) (uint32, uint32, error) {
+	ctx := namespaces.WithNamespace(context.Background(), "k8s.io")
+
+	container, err := c.containerdClient.LoadContainer(ctx, containerID)
+	if err != nil {
+		return 0, 0, fmt.Errorf("load container: %w", err)
+	}
+
+	task, err := container.Task(ctx, nil)
+	if err != nil {
+		return 0, 0, fmt.Errorf("get task: %w", err)
+	}
+
+	pid := task.Pid()
+	pidStr := strconv.Itoa(int(pid))
+
+	pidNS, err := readNSInode(filepath.Join(c.procRoot, pidStr, "ns", "pid"))
+	if err != nil {
+		return 0, 0, fmt.Errorf("read pid ns: %w", err)
+	}
+	mntNS, err := readNSInode(filepath.Join(c.procRoot, pidStr, "ns", "mnt"))
+	if err != nil {
+		return 0, 0, fmt.Errorf("read mnt ns: %w", err)
+	}
+
+	return uint32(pidNS), uint32(mntNS), nil
+}
+
+// getNsViaProc scans /proc to find a container by cgroup matching and reads its namespace inodes.
+func (c *Client) getNsViaProc(containerID string) (uint32, uint32, error) {
 	entries, err := os.ReadDir(c.procRoot)
 	if err != nil {
 		return 0, 0, fmt.Errorf("reading %s: %w", c.procRoot, err)

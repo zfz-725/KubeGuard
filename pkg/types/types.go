@@ -79,7 +79,6 @@ type SyscallEvent struct {
 	Comm        string `json:"comm"`
 	Path        string `json:"path"`
 	Data        string `json:"data,omitempty"`
-	Audit       uint8  `json:"audit,omitempty"` // 1 = audit event from enforcer
 }
 
 // Alert is generated when an event matches a block/audit rule.

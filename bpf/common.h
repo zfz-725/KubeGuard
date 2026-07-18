@@ -43,43 +43,47 @@
 // Data Structures
 // ============================================================
 
+// ns_key: used as key for kubeguard_nsmap (monitor path).
+// Maps (pidns, mntns) -> container_id for syscall event enrichment.
 struct ns_key {
     u32 pidns;
     u32 mntns;
 };
 
+// outer_key: used as outer key for hash-of-maps (enforcer path).
+// Maps (pidns, mntns) -> inner policy map for rule lookups.
 struct outer_key {
     u32 pidns;
     u32 mntns;
 };
 
-// Monitor: syscall event sent via perf buffer
+// Monitor: syscall event sent via perf buffer (kubeguard_events).
+// Layout: 8+4*7+8+16+128+32 = 220 bytes.
 struct syscall_event {
-    u64 timestamp;
-    u32 pid;
-    u32 ppid;
-    u32 uid;
-    u32 pidns;
-    u32 mntns;
-    u32 event_type;
-    u32 syscall_id;
-    s64 retval;
-    char comm[TASK_COMM_LEN];
-    char path[MAX_PATH_LEN];
-    char container_id[CONTAINER_ID_LEN];
-    u8 audit;  // 1 = audit event from enforcer
+    u64 timestamp;                       // ns since boot (bpf_ktime_get_ns)
+    u32 pid;                             // TGID in host pidns
+    u32 ppid;                            // parent TGID
+    u32 uid;                             // effective UID
+    u32 pidns;                           // PID namespace inode
+    u32 mntns;                           // mount namespace inode
+    u32 event_type;                      // EVENT_PROCESS|FILE|NETWORK|CAPABILITY
+    u32 syscall_id;                      // e.g. SYSCALL_EXECVE, SYSCALL_OPENAT
+    s64 retval;                          // syscall return value (only in exit probe)
+    char comm[TASK_COMM_LEN];            // process name (bpf_get_current_comm)
+    char path[MAX_PATH_LEN];             // PROCESS=executable, FILE=file path, NETWORK=IP:port
+    char container_id[CONTAINER_ID_LEN]; // from kubeguard_nsmap lookup
 };
 
 // Enforcer: rule key/value for inner maps
 struct rule_key {
-    u8 path[MAX_PATH_LEN];
-    u8 rule_type;
-    u32 port;
+    u8 path[MAX_PATH_LEN];               // file/executable path
+    u8 rule_type;                        // 1=Process, 2=File, 3=Network
+    u32 port;                            // network port (0 if N/A)
 };
 
 struct rule_value {
-    u8 action;   // 0=allow, 1=block, 2=audit
-    u8 flags;    // bit0=readOnly, bit1=recursive
+    u8 action;                           // 0=allow, 1=block, 2=audit
+    u8 flags;                            // bit0=readOnly, bit1=recursive dir match
     u8 _pad[2];
 };
 

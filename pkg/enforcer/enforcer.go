@@ -54,7 +54,7 @@ type alertEvent struct {
 // Enforcer manages BPF LSM programs for policy enforcement.
 type Enforcer struct {
 	log     *log.ComponentLogger
-	monitor *monitor.SystemMonitor
+	monitor *monitor.SystemMonitor // containerID ↔ (pidns, mntns) lookup
 
 	objs      *enforcerObjects
 	links     []link.Link
