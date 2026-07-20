@@ -12,6 +12,15 @@ import (
 	"github.com/cilium/ebpf"
 )
 
+type monitorMonitorCache struct {
+	Tsrec   uint64
+	Idx     uint16
+	Weight  uint16
+	_       [4]byte
+	StartTs uint64
+	Data    [16384]uint8
+}
+
 type monitorNsKey struct {
 	Pidns uint32
 	Mntns uint32
@@ -70,9 +79,11 @@ type monitorProgramSpecs struct {
 //
 // It can be passed ebpf.CollectionSpec.Assign.
 type monitorMapSpecs struct {
-	KubeguardAlertEvents *ebpf.MapSpec `ebpf:"kubeguard_alert_events"`
-	KubeguardEvents      *ebpf.MapSpec `ebpf:"kubeguard_events"`
-	KubeguardNsmap       *ebpf.MapSpec `ebpf:"kubeguard_nsmap"`
+	KubeguardAlertEvents   *ebpf.MapSpec `ebpf:"kubeguard_alert_events"`
+	KubeguardMonitorCache  *ebpf.MapSpec `ebpf:"kubeguard_monitor_cache"`
+	KubeguardMonitorEvents *ebpf.MapSpec `ebpf:"kubeguard_monitor_events"`
+	KubeguardMonitorSeq    *ebpf.MapSpec `ebpf:"kubeguard_monitor_seq"`
+	KubeguardNsmap         *ebpf.MapSpec `ebpf:"kubeguard_nsmap"`
 }
 
 // monitorObjects contains all objects after they have been loaded into the kernel.
@@ -94,15 +105,19 @@ func (o *monitorObjects) Close() error {
 //
 // It can be passed to loadMonitorObjects or ebpf.CollectionSpec.LoadAndAssign.
 type monitorMaps struct {
-	KubeguardAlertEvents *ebpf.Map `ebpf:"kubeguard_alert_events"`
-	KubeguardEvents      *ebpf.Map `ebpf:"kubeguard_events"`
-	KubeguardNsmap       *ebpf.Map `ebpf:"kubeguard_nsmap"`
+	KubeguardAlertEvents   *ebpf.Map `ebpf:"kubeguard_alert_events"`
+	KubeguardMonitorCache  *ebpf.Map `ebpf:"kubeguard_monitor_cache"`
+	KubeguardMonitorEvents *ebpf.Map `ebpf:"kubeguard_monitor_events"`
+	KubeguardMonitorSeq    *ebpf.Map `ebpf:"kubeguard_monitor_seq"`
+	KubeguardNsmap         *ebpf.Map `ebpf:"kubeguard_nsmap"`
 }
 
 func (m *monitorMaps) Close() error {
 	return _MonitorClose(
 		m.KubeguardAlertEvents,
-		m.KubeguardEvents,
+		m.KubeguardMonitorCache,
+		m.KubeguardMonitorEvents,
+		m.KubeguardMonitorSeq,
 		m.KubeguardNsmap,
 	)
 }

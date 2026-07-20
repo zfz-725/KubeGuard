@@ -3,14 +3,12 @@ package monitor
 import (
 	"bytes"
 	"encoding/binary"
-	"errors"
 	"fmt"
-	"os"
 	"sync"
 	"unsafe"
 
 	"github.com/cilium/ebpf/link"
-	"github.com/cilium/ebpf/perf"
+	"github.com/cilium/ebpf/ringbuf"
 	"github.com/cilium/ebpf/rlimit"
 	"github.com/kubeguard/kubeguard/pkg/log"
 	"github.com/kubeguard/kubeguard/pkg/types"
@@ -32,9 +30,9 @@ type NsKey struct {
 type SystemMonitor struct {
 	log *log.ComponentLogger
 
-	objs       *monitorObjects
-	links      []link.Link
-	perfReader *perf.Reader
+	objs          *monitorObjects
+	links         []link.Link
+	ringbufReader *ringbuf.Reader // reads from kubeguard_monitor_events
 
 	containers map[string]*types.Container
 	nsToCont   map[types.NsKey]string
@@ -74,15 +72,15 @@ func (m *SystemMonitor) Init() error {
 	}
 	m.links = links
 
-	rdr, err := perf.NewReader(objs.KubeguardEvents, os.Getpagesize()*64)
+	rdr, err := ringbuf.NewReader(objs.KubeguardMonitorEvents)
 	if err != nil {
 		m.closeLinks()
 		objs.Close()
-		return fmt.Errorf("creating perf reader: %w", err)
+		return fmt.Errorf("creating ringbuf reader: %w", err)
 	}
-	m.perfReader = rdr
+	m.ringbufReader = rdr
 
-	go m.readPerfEvents()
+	go m.readMonitorEvents()
 
 	m.log.Info("eBPF monitor initialized with %d tracepoints", len(links))
 	return nil
@@ -130,33 +128,45 @@ func (m *SystemMonitor) attachTracepoints() ([]link.Link, error) {
 	return links, nil
 }
 
-func (m *SystemMonitor) readPerfEvents() {
-	m.log.Info("Perf event reader started")
+// readMonitorEvents reads batched syscall events from the ring buffer.
+// Each batch contains: 8-byte TSMS header + N × 220-byte syscall_event records.
+func (m *SystemMonitor) readMonitorEvents() {
+	m.log.Info("Monitor ringbuf reader started")
 
 	for {
-		select {
-		case <-m.stopCh:
-			return
-		default:
-		}
-
-		record, err := m.perfReader.Read()
+		record, err := m.ringbufReader.Read()
 		if err != nil {
-			if errors.Is(err, perf.ErrClosed) {
-				return
-			}
-			continue
+			return
 		}
 
-		event := m.parseEvent(record.RawSample)
+		m.parseBatch(record.RawSample)
+	}
+}
+
+// parseBatch splits a batch from the ring buffer into individual events.
+// Batch format: [8-byte TSMS header][EVENT_SIZE × N events]
+const eventSize = 220 // sizeof(struct syscall_event) from BPF side
+
+func (m *SystemMonitor) parseBatch(data []byte) {
+	// Skip the 8-byte TSMS header
+	if len(data) < 8 {
+		return
+	}
+	data = data[8:]
+
+	// Split into fixed-size events
+	for len(data) >= eventSize {
+		event := m.parseEvent(data[:eventSize])
 		if event != nil {
 			select {
 			case m.eventCh <- event:
 			case <-m.stopCh:
 				return
 			default:
+				// channel full, drop event (non-blocking)
 			}
 		}
+		data = data[eventSize:]
 	}
 }
 
@@ -303,8 +313,8 @@ func (m *SystemMonitor) Events() <-chan *types.SyscallEvent {
 func (m *SystemMonitor) Close() error {
 	close(m.stopCh)
 	m.closeLinks()
-	if m.perfReader != nil {
-		m.perfReader.Close()
+	if m.ringbufReader != nil {
+		m.ringbufReader.Close()
 	}
 	if m.objs != nil {
 		m.objs.Close()

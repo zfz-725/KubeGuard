@@ -57,7 +57,7 @@ struct outer_key {
     u32 mntns;
 };
 
-// Monitor: syscall event sent via perf buffer (kubeguard_events).
+// Monitor: syscall event sent via per-CPU cache → ring buffer (monitor_cache.h).
 // Layout: 8+4*7+8+16+128+32 = 220 bytes.
 struct syscall_event {
     u64 timestamp;                       // ns since boot (bpf_ktime_get_ns)
@@ -111,12 +111,10 @@ struct {
     __type(value, u8[CONTAINER_ID_LEN]);
 } kubeguard_nsmap SEC(".maps");
 
-// Monitor: perf events
-struct {
-    __uint(type, BPF_MAP_TYPE_PERF_EVENT_ARRAY);
-    __uint(key_size, sizeof(u32));
-    __uint(value_size, sizeof(u32));
-} kubeguard_events SEC(".maps");
+// Monitor: per-CPU batch cache + ring buffer (see monitor_cache.h)
+//   kubeguard_monitor_cache  — PERCPU_ARRAY, 16KB per CPU
+//   kubeguard_monitor_events — RINGBUF, 16MB, batch-flushed
+//   Replaces the old kubeguard_events (PERF_EVENT_ARRAY).
 
 // Enforcer: ring buffer for alert events (block + audit)
 struct {

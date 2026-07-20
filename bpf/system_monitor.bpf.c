@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: GPL-2.0
 // KubeGuard - System call monitoring via tracepoints.
 //
-// Captures process exec, file open, and network connect events
-// and sends them to userspace via perf buffer.
+// Captures process exec, file open, and network connect events.
+// Events are written to a per-CPU batch cache and flushed via
+// ring buffer (see monitor_cache.h) for high-throughput delivery.
 
 #include "common.h"
+#include "monitor_cache.h"
 
 // ============================================================
 // Process Execution: tracepoint/syscalls/sys_enter_execve
@@ -34,8 +36,7 @@ int trace_execve_enter(struct trace_event_raw_sys_enter *ctx) {
     if (cid)
         __builtin_memcpy(evt.container_id, cid, CONTAINER_ID_LEN);
 
-    bpf_perf_event_output(ctx, &kubeguard_events, BPF_F_CURRENT_CPU,
-                          &evt, sizeof(evt));
+    monitor_submit_event(&evt);
     return 0;
 }
 
@@ -63,8 +64,7 @@ int trace_execve_exit(struct trace_event_raw_sys_exit *ctx) {
     if (cid)
         __builtin_memcpy(evt.container_id, cid, CONTAINER_ID_LEN);
 
-    bpf_perf_event_output(ctx, &kubeguard_events, BPF_F_CURRENT_CPU,
-                          &evt, sizeof(evt));
+    monitor_submit_event(&evt);
     return 0;
 }
 
@@ -95,8 +95,7 @@ int trace_openat_enter(struct trace_event_raw_sys_enter *ctx) {
     if (cid)
         __builtin_memcpy(evt.container_id, cid, CONTAINER_ID_LEN);
 
-    bpf_perf_event_output(ctx, &kubeguard_events, BPF_F_CURRENT_CPU,
-                          &evt, sizeof(evt));
+    monitor_submit_event(&evt);
     return 0;
 }
 
@@ -124,8 +123,7 @@ int trace_openat_exit(struct trace_event_raw_sys_exit *ctx) {
     if (cid)
         __builtin_memcpy(evt.container_id, cid, CONTAINER_ID_LEN);
 
-    bpf_perf_event_output(ctx, &kubeguard_events, BPF_F_CURRENT_CPU,
-                          &evt, sizeof(evt));
+    monitor_submit_event(&evt);
     return 0;
 }
 
@@ -161,8 +159,7 @@ int trace_connect_enter(struct trace_event_raw_sys_enter *ctx) {
     if (cid)
         __builtin_memcpy(evt.container_id, cid, CONTAINER_ID_LEN);
 
-    bpf_perf_event_output(ctx, &kubeguard_events, BPF_F_CURRENT_CPU,
-                          &evt, sizeof(evt));
+    monitor_submit_event(&evt);
     return 0;
 }
 
@@ -190,7 +187,6 @@ int trace_connect_exit(struct trace_event_raw_sys_exit *ctx) {
     if (cid)
         __builtin_memcpy(evt.container_id, cid, CONTAINER_ID_LEN);
 
-    bpf_perf_event_output(ctx, &kubeguard_events, BPF_F_CURRENT_CPU,
-                          &evt, sizeof(evt));
+    monitor_submit_event(&evt);
     return 0;
 }

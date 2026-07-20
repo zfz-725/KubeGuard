@@ -75,7 +75,6 @@ type enforcerProgramSpecs struct {
 // It can be passed ebpf.CollectionSpec.Assign.
 type enforcerMapSpecs struct {
 	KubeguardAlertEvents *ebpf.MapSpec `ebpf:"kubeguard_alert_events"`
-	KubeguardEvents      *ebpf.MapSpec `ebpf:"kubeguard_events"`
 	KubeguardNsmap       *ebpf.MapSpec `ebpf:"kubeguard_nsmap"`
 	KubeguardRules       *ebpf.MapSpec `ebpf:"kubeguard_rules"`
 }
@@ -100,7 +99,6 @@ func (o *enforcerObjects) Close() error {
 // It can be passed to loadEnforcerObjects or ebpf.CollectionSpec.LoadAndAssign.
 type enforcerMaps struct {
 	KubeguardAlertEvents *ebpf.Map `ebpf:"kubeguard_alert_events"`
-	KubeguardEvents      *ebpf.Map `ebpf:"kubeguard_events"`
 	KubeguardNsmap       *ebpf.Map `ebpf:"kubeguard_nsmap"`
 	KubeguardRules       *ebpf.Map `ebpf:"kubeguard_rules"`
 }
@@ -108,7 +106,6 @@ type enforcerMaps struct {
 func (m *enforcerMaps) Close() error {
 	return _EnforcerClose(
 		m.KubeguardAlertEvents,
-		m.KubeguardEvents,
 		m.KubeguardNsmap,
 		m.KubeguardRules,
 	)
